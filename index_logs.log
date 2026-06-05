@@ -1,0 +1,170 @@
+
+========================================================================
+[2026-06-04 13:47:34 UTC]
+========================================================================
+REQUEST: 8c32ed0603be
+OPERATION: reindex (54 file(s) submitted)
+
+INDEXED (53):
+  + .kilocode/package-lock.json  [1 chunk(s)]
+  + .kilocode/package.json  [1 chunk(s)]
+  + client/src/components/Navbar.jsx  [1 chunk(s)]
+  + client/src/components/ProtectedRoute.jsx  [1 chunk(s)]
+  + client/src/components/TechCard.jsx  [1 chunk(s)]
+  + client/src/config/demoUsers.js  [1 chunk(s)]
+  + client/src/context/AuthContext.jsx  [2 chunk(s)]
+  + client/src/pages/AdminDashboard.jsx  [5 chunk(s)]
+  + client/src/pages/Auth.jsx  [1 chunk(s)]
+  + client/src/pages/Home.jsx  [1 chunk(s)]
+  + client/src/pages/HomeownerDashboard.jsx  [1 chunk(s)]
+  + client/src/pages/Messages.jsx  [1 chunk(s)]
+  + client/src/pages/SearchResults.jsx  [1 chunk(s)]
+  + client/src/pages/SubmitListing.jsx  [1 chunk(s)]
+  + client/src/pages/TechnicianDetail.jsx  [1 chunk(s)]
+  + client/src/services/adminService.js  [5 chunk(s)]
+  + client/src/services/authService.js  [3 chunk(s)]
+  + client/src/services/categoryService.js  [4 chunk(s)]
+  + client/src/services/listingService.js  [7 chunk(s)]
+  + client/src/services/messageService.js  [4 chunk(s)]
+  + client/src/services/reviewService.js  [6 chunk(s)]
+  + server/src/config/demoUsers.js  [1 chunk(s)]
+  + server/src/controllers/adminController.js  [4 chunk(s)]
+  + server/src/controllers/authController.js  [3 chunk(s)]
+  + server/src/controllers/categoryController.js  [4 chunk(s)]
+  + server/src/controllers/listingController.js  [5 chunk(s)]
+  + server/src/controllers/messageController.js  [3 chunk(s)]
+  + server/src/controllers/reviewController.js  [4 chunk(s)]
+  + server/src/middleware/adminMiddleware.js  [1 chunk(s)]
+  + server/src/middleware/authMiddleware.js  [1 chunk(s)]
+  + server/src/models/ApplianceCategory.js  [1 chunk(s)]
+  + server/src/models/Conversation.js  [1 chunk(s)]
+  + server/src/models/Message.js  [1 chunk(s)]
+  + server/src/models/Review.js  [1 chunk(s)]
+  + server/src/models/TechnicianListing.js  [1 chunk(s)]
+  + server/src/models/User.js  [1 chunk(s)]
+  + server/src/routes/adminRoutes.js  [1 chunk(s)]
+  + server/src/routes/authRoutes.js  [1 chunk(s)]
+  + server/src/routes/categoryRoutes.js  [1 chunk(s)]
+  + server/src/routes/listingRoutes.js  [1 chunk(s)]
+  + server/src/routes/messageRoutes.js  [1 chunk(s)]
+  + server/src/routes/reviewRoutes.js  [1 chunk(s)]
+  + server/src/services/adminService.js  [1 chunk(s)]
+  + server/src/services/authService.js  [4 chunk(s)]
+  + server/src/services/categoryService.js  [5 chunk(s)]
+  + server/src/services/listingService.js  [8 chunk(s)]
+  + server/src/services/messageService.js  [3 chunk(s)]
+  + server/src/services/reviewService.js  [6 chunk(s)]
+  + client/src/App.jsx  [1 chunk(s)]
+  + client/src/main.jsx  [1 chunk(s)]
+  + server/package.json  [1 chunk(s)]
+  + server/src/index.js  [1 chunk(s)]
+  + server/src/middleware/errorMiddleware.js  [1 chunk(s)]
+
+SKIPPED / UNCHANGED (1):
+  ~ .kilocode/.gitignore
+
+PHASE TIMINGS:
+  phase1_prepare: 0.307s
+  phase2_enrich: 26.747s
+  phase3_embed: 2.129s
+  phase4_write: 11.233s
+  total: 40.545s
+
+TOKENS: enrichment=42313in/17533out  embeddings=38626in
+
+========================================================================
+[2026-06-04 14:10:12 UTC]
+========================================================================
+REQUEST: 5a404bd77eef
+OPERATION: reindex (22 file(s) submitted)
+
+INDEXED (22):
+  + client/src/pages/TechnicianDashboard.jsx  [3 chunk(s)]
+  + server/src/middleware/technicianMiddleware.js  [1 chunk(s)]
+  + client/src/App.jsx  [1 chunk(s)]
+  + client/src/components/Navbar.jsx  [1 chunk(s)]
+  + client/src/components/ProtectedRoute.jsx  [1 chunk(s)]
+  + client/src/config/demoUsers.js  [1 chunk(s)]
+  + client/src/context/AuthContext.jsx  [2 chunk(s)]
+  + client/src/pages/Auth.jsx  [1 chunk(s)]
+  + client/src/services/listingService.js  [10 chunk(s)]
+  + server/src/config/demoUsers.js  [1 chunk(s)]
+  + server/src/controllers/authController.js  [3 chunk(s)]
+  + server/src/controllers/listingController.js  [7 chunk(s)]
+  + server/src/controllers/messageController.js  [4 chunk(s)]
+  + server/src/index.js  [1 chunk(s)]
+  + server/src/models/Message.js  [1 chunk(s)]
+  + server/src/models/TechnicianListing.js  [1 chunk(s)]
+  + server/src/models/User.js  [1 chunk(s)]
+  + server/src/routes/listingRoutes.js  [1 chunk(s)]
+  + server/src/routes/messageRoutes.js  [1 chunk(s)]
+  + server/src/services/authService.js  [4 chunk(s)]
+  + server/src/services/listingService.js  [10 chunk(s)]
+  + server/src/services/messageService.js  [5 chunk(s)]
+
+PHASE TIMINGS:
+  phase1_prepare: 0.128s
+  phase2_enrich: 13.35s
+  phase3_embed: 2.721s
+  phase4_write: 5.544s
+  total: 21.761s
+
+TOKENS: enrichment=20438in/8835out  embeddings=19206in
+
+========================================================================
+[2026-06-04 14:43:35 UTC]
+========================================================================
+REQUEST: 5ae6ea5431ed
+OPERATION: reindex (5 file(s) submitted)
+
+INDEXED (5):
+  + client/src/pages/TechnicianDashboard.jsx  [3 chunk(s)]
+  + client/src/services/listingService.js  [11 chunk(s)]
+  + server/src/controllers/listingController.js  [8 chunk(s)]
+  + server/src/routes/listingRoutes.js  [1 chunk(s)]
+  + server/src/services/listingService.js  [11 chunk(s)]
+
+PHASE TIMINGS:
+  phase1_prepare: 0.107s
+  phase2_enrich: 8.393s
+  phase3_embed: 2.524s
+  phase4_write: 2.555s
+  total: 13.614s
+
+TOKENS: enrichment=8696in/4326out  embeddings=12122in
+
+========================================================================
+[2026-06-04 15:53:48 UTC]
+========================================================================
+REQUEST: 00933f12dfea
+OPERATION: reindex (1 file(s) submitted)
+
+INDEXED (1):
+  + client/src/pages/Home.jsx  [1 chunk(s)]
+
+PHASE TIMINGS:
+  phase1_prepare: 0.013s
+  phase2_enrich: 1.876s
+  phase3_embed: 0.579s
+  phase4_write: 1.562s
+  total: 4.041s
+
+TOKENS: enrichment=1362in/234out  embeddings=3393in
+
+========================================================================
+[2026-06-05 09:59:57 UTC]
+========================================================================
+REQUEST: 500446cf5b9d
+OPERATION: reindex (1 file(s) submitted)
+
+INDEXED (1):
+  + client/src/pages/Home.jsx  [1 chunk(s)]
+
+PHASE TIMINGS:
+  phase1_prepare: 0.025s
+  phase2_enrich: 1.949s
+  phase3_embed: 1.224s
+  phase4_write: 1.749s
+  total: 4.955s
+
+TOKENS: enrichment=1369in/174out  embeddings=4808in

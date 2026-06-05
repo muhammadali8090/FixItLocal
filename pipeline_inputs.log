@@ -1,0 +1,690 @@
+
+========================================================================
+[2026-06-04 13:29:50 UTC]  CONTEXT ASSEMBLY OUTPUT | request_id=8c32ed0603be intent=generation
+========================================================================
+--- context_summary ---
+Read client and server package.json files to confirm available dependencies (axios, framer-motion, lucide-react, react-router-dom, react-hot-toast on client; express, mongoose, cors, dotenv on server) before assembling the full generation prompt for FixItLocal.
+
+--- enriched_prompt (8048 chars) ---
+Build **FixItLocal** — a full-stack MERN application where homeowners find nearby verified repair technicians, contact them via in-app messaging, and leave reviews, all governed by an admin approval dashboard. Use React + TailwindCSS + Vite on the frontend and Express + Mongoose on the backend. Available deps are listed at @/client/package.json and @/server/package.json (notably: axios, framer-motion, lucide-react, react-router-dom, react-hot-toast on client; express, mongoose, cors, dotenv on server — add bcryptjs and jsonwebtoken to the server).
+
+---
+
+## DATA MODELS (Mongoose)
+
+**User** — name, email, password (bcrypt), role (`homeowner` | `admin`), createdAt
+
+**ApplianceCategory** — name (e.g. "Fridge", "AC", "Washing Machine"), slug, createdAt
+
+**TechnicianListing** — techName, phone, email, bio, zipCode, applianceCategories (array of ApplianceCategory refs), availability (boolean, default true), status (`pending` | `approved` | `rejected`), averageRating (number, default 0), reviewCount (number, default 0), createdAt
+
+**Message** — conversationId (string: `userId_techId`), senderId (User ref, nullable — techs can reply if needed), senderType (`homeowner` | `system`), recipientTechId (TechnicianListing ref), content, createdAt
+
+**Conversation** — userId (User ref), technicianId (TechnicianListing ref), lastMessage (string), updatedAt
+
+**Review** — userId (User ref), technicianId (TechnicianListing ref), rating (1–5), comment, createdAt
+
+---
+
+## BACKEND (Express, ES modules, `src/` layout)
+
+**Auth routes** (`/api/auth`):
+- POST `/register` — hash password (bcrypt, 10 rounds), create User (homeowner), return JWT signed with `process.env.JWT_SECRET` (payload: `{ id, role }`)
+- POST `/login` — compare bcrypt hash, return JWT + user object
+- GET `/me` — protected, return current user
+
+**Middleware**: `authMiddleware` (verify JWT Bearer token), `adminMiddleware` (authMiddleware + role === admin)
+
+**Appliance Category routes** (`/api/categories`):
+- GET `/` — public, list all categories
+- POST `/` — admin only, create category
+- PUT `/:id` — admin only, update category
+- DELETE `/:id` — admin only, delete category
+
+**Technician Listing routes** (`/api/listings`):
+- GET `/` — public, filter by `zipCode` and/or `categoryId` query params, only return `status: approved`, populate applianceCategories, include averageRating and availability
+- GET `/:id` — public, full listing detail
+- POST `/` — public (no auth needed), submit a new listing (status defaults to `pending`)
+- PUT `/:id` — admin only, update any field (profile edit + approval/rejection)
+- DELETE `/:id` — admin only
+
+**Messaging routes** (`/api/messages`):
+- GET `/conversations` — protected (homeowner), list all conversations for req.user
+- GET `/conversations/:techId` — protected, fetch full message thread for userId+techId pair
+- POST `/conversations/:techId` — protected, send a message to a technician; create or update Conversation doc
+
+**Review routes** (`/api/reviews`):
+- GET `/technician/:techId` — public, list approved reviews for a tech
+- POST `/technician/:techId` — protected (homeowner), submit review; after save, recalculate and update TechnicianListing.averageRating and reviewCount
+- PUT `/:id` — admin only, edit review
+- DELETE `/:id` — admin only, delete review (recalculate tech averages)
+
+**Admin routes** (`/api/admin`):
+- GET `/listings?status=pending|approved|rejected` — list listings by status
+- GET `/reviews` — list all reviews with user and technician populated
+- Seed route or startup seed: ensure one admin user exists — `admin@fixitlocal.com` / `Admin@1234` — check by email before inserting; role: `admin`
+
+---
+
+## FRONTEND (React, Vite, TailwindCSS)
+
+**Routing** (react-router-dom v6):
+```
+/                   → Home (hero + search bar)
+/search             → SearchResults
+/listings/:id       → TechnicianDetail
+/submit-listing     → SubmitListing (public form)
+/auth               → Auth page (Login / Register tabs)
+/dashboard          → HomeownerDashboard (protected)
+/dashboard/messages → Messages (protected)
+/admin              → AdminDashboard (protected, admin only)
+```
+
+**Auth Context** — store JWT in localStorage; expose `user`, `login()`, `logout()`, `register()` via context; decode JWT to read role.
+
+**Pages & key components**:
+
+1. **Home** — bold hero section with a centered search widget: two inputs (zip code text field, appliance type dropdown populated from GET /api/categories), "Find Techs" button navigates to `/search?zip=...&category=...`. Below hero: feature highlights strip (Verified Techs, Fast Response, Trusted Reviews) using lucide-react icons.
+
+2. **SearchResults** — reads query params, fetches `/api/listings?zipCode=&categoryId=`, shows a grid of `TechCard` components (tech name, zip, appliance tags, star rating badge, availability pill green/grey, "View Profile" button). Show skeleton loading state. Empty state illustration when no results.
+
+3. **TechnicianDetail** — full listing: name, bio, phone, email, appliance categories as pill badges, star rating with review count, availability toggle (display only). Review list below. "Send Message" button (opens inline message composer for authenticated homeowners, redirects to /auth for guests). Star-rating submit form for authenticated homeowners.
+
+4. **SubmitListing** — multi-field public form (techName, phone, email, bio, zipCode, checkboxes for appliance categories fetched from API). On submit POST to `/api/listings`. Success state: "Your listing is under review" banner with framer-motion fade-in.
+
+5. **Auth** — tabbed Login / Register on `/auth`. Under the Login tab render a small read-only hint box: "Demo Admin Login: admin@fixitlocal.com / Admin@1234" — exact seeded credentials. Include a "Fill demo credentials" button that populates the email and password fields with `admin@fixitlocal.com` and `Admin@1234` exactly.
+
+6. **HomeownerDashboard** (`/dashboard`) — account info card, link to message history, list of reviews the user has submitted.
+
+7. **Messages** (`/dashboard/messages`) — left sidebar list of conversations; right pane shows full thread with bubble-style chat UI. POST new messages in real-time (polling every 5s is fine, no WebSocket needed).
+
+8. **AdminDashboard** (`/admin`) — tabbed interface with four tabs:
+   - **Listings** — table of pending listings with Approve / Reject buttons (PATCH status); toggle to view approved/rejected too
+   - **Reviews** — table of all reviews; inline edit comment/rating; delete button
+   - **Categories** — list of appliance categories; add new, rename, delete
+   - **Technicians** — search approved techs, click to edit profile inline
+
+**Design system** (TailwindCSS):
+- Primary color: `#2563EB` (blue-600); accent: `#16A34A` (green-600); danger: `#DC2626`
+- Background: `#F8FAFC`; card background: white with `shadow-md rounded-2xl`
+- Nav: sticky top, white bg, shadow-sm; brand text "FixItLocal" bold blue; nav links right-aligned
+- Typography: Inter or system-sans; headings font-bold; body text `#374151`
+- Framer-motion: fade-in on page mount (`initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }}`), subtle hover scale on cards
+- Use lucide-react icons throughout (Wrench, Search, MessageCircle, Star, CheckCircle, etc.)
+- react-hot-toast for all success/error feedback
+
+**Seed on server start**: before the server begins listening, check if `admin@fixitlocal.com` exists in the User collection; if not, insert with bcrypt-hashed password `Admin@1234` and role `admin`. Also seed 5 ApplianceCategories if the collection is empty: Refrigerator, Air Conditioner, Washing Machine, Dishwasher, Oven. Seed 3 approved TechnicianListing entries with realistic sample data across different zip codes and category combinations.
+
+**Acceptance criterion**: POSTing `{ email: "admin@fixitlocal.com", password: "Admin@1234" }` to `/api/auth/login` must return a valid JWT with `role: "admin"`. The /auth page Login tab must display "Demo Admin Login: admin@fixitlocal.com / Admin@1234" and the fill button must populate those exact values.
+
+
+========================================================================
+[2026-06-04 13:29:50 UTC]  PASSING TO EXECUTION ORCHESTRATOR | request_id=8c32ed0603be intent=generation
+========================================================================
+Build **FixItLocal** — a full-stack MERN application where homeowners find nearby verified repair technicians, contact them via in-app messaging, and leave reviews, all governed by an admin approval dashboard. Use React + TailwindCSS + Vite on the frontend and Express + Mongoose on the backend. Available deps are listed at @/client/package.json and @/server/package.json (notably: axios, framer-motion, lucide-react, react-router-dom, react-hot-toast on client; express, mongoose, cors, dotenv on server — add bcryptjs and jsonwebtoken to the server).
+
+---
+
+## DATA MODELS (Mongoose)
+
+**User** — name, email, password (bcrypt), role (`homeowner` | `admin`), createdAt
+
+**ApplianceCategory** — name (e.g. "Fridge", "AC", "Washing Machine"), slug, createdAt
+
+**TechnicianListing** — techName, phone, email, bio, zipCode, applianceCategories (array of ApplianceCategory refs), availability (boolean, default true), status (`pending` | `approved` | `rejected`), averageRating (number, default 0), reviewCount (number, default 0), createdAt
+
+**Message** — conversationId (string: `userId_techId`), senderId (User ref, nullable — techs can reply if needed), senderType (`homeowner` | `system`), recipientTechId (TechnicianListing ref), content, createdAt
+
+**Conversation** — userId (User ref), technicianId (TechnicianListing ref), lastMessage (string), updatedAt
+
+**Review** — userId (User ref), technicianId (TechnicianListing ref), rating (1–5), comment, createdAt
+
+---
+
+## BACKEND (Express, ES modules, `src/` layout)
+
+**Auth routes** (`/api/auth`):
+- POST `/register` — hash password (bcrypt, 10 rounds), create User (homeowner), return JWT signed with `process.env.JWT_SECRET` (payload: `{ id, role }`)
+- POST `/login` — compare bcrypt hash, return JWT + user object
+- GET `/me` — protected, return current user
+
+**Middleware**: `authMiddleware` (verify JWT Bearer token), `adminMiddleware` (authMiddleware + role === admin)
+
+**Appliance Category routes** (`/api/categories`):
+- GET `/` — public, list all categories
+- POST `/` — admin only, create category
+- PUT `/:id` — admin only, update category
+- DELETE `/:id` — admin only, delete category
+
+**Technician Listing routes** (`/api/listings`):
+- GET `/` — public, filter by `zipCode` and/or `categoryId` query params, only return `status: approved`, populate applianceCategories, include averageRating and availability
+- GET `/:id` — public, full listing detail
+- POST `/` — public (no auth needed), submit a new listing (status defaults to `pending`)
+- PUT `/:id` — admin only, update any field (profile edit + approval/rejection)
+- DELETE `/:id` — admin only
+
+**Messaging routes** (`/api/messages`):
+- GET `/conversations` — protected (homeowner), list all conversations for req.user
+- GET `/conversations/:techId` — protected, fetch full message thread for userId+techId pair
+- POST `/conversations/:techId` — protected, send a message to a technician; create or update Conversation doc
+
+**Review routes** (`/api/reviews`):
+- GET `/technician/:techId` — public, list approved reviews for a tech
+- POST `/technician/:techId` — protected (homeowner), submit review; after save, recalculate and update TechnicianListing.averageRating and reviewCount
+- PUT `/:id` — admin only, edit review
+- DELETE `/:id` — admin only, delete review (recalculate tech averages)
+
+**Admin routes** (`/api/admin`):
+- GET `/listings?status=pending|approved|rejected` — list listings by status
+- GET `/reviews` — list all reviews with user and technician populated
+- Seed route or startup seed: ensure one admin user exists — `admin@fixitlocal.com` / `Admin@1234` — check by email before inserting; role: `admin`
+
+---
+
+## FRONTEND (React, Vite, TailwindCSS)
+
+**Routing** (react-router-dom v6):
+```
+/                   → Home (hero + search bar)
+/search             → SearchResults
+/listings/:id       → TechnicianDetail
+/submit-listing     → SubmitListing (public form)
+/auth               → Auth page (Login / Register tabs)
+/dashboard          → HomeownerDashboard (protected)
+/dashboard/messages → Messages (protected)
+/admin              → AdminDashboard (protected, admin only)
+```
+
+**Auth Context** — store JWT in localStorage; expose `user`, `login()`, `logout()`, `register()` via context; decode JWT to read role.
+
+**Pages & key components**:
+
+1. **Home** — bold hero section with a centered search widget: two inputs (zip code text field, appliance type dropdown populated from GET /api/categories), "Find Techs" button navigates to `/search?zip=...&category=...`. Below hero: feature highlights strip (Verified Techs, Fast Response, Trusted Reviews) using lucide-react icons.
+
+2. **SearchResults** — reads query params, fetches `/api/listings?zipCode=&categoryId=`, shows a grid of `TechCard` components (tech name, zip, appliance tags, star rating badge, availability pill green/grey, "View Profile" button). Show skeleton loading state. Empty state illustration when no results.
+
+3. **TechnicianDetail** — full listing: name, bio, phone, email, appliance categories as pill badges, star rating with review count, availability toggle (display only). Review list below. "Send Message" button (opens inline message composer for authenticated homeowners, redirects to /auth for guests). Star-rating submit form for authenticated homeowners.
+
+4. **SubmitListing** — multi-field public form (techName, phone, email, bio, zipCode, checkboxes for appliance categories fetched from API). On submit POST to `/api/listings`. Success state: "Your listing is under review" banner with framer-motion fade-in.
+
+5. **Auth** — tabbed Login / Register on `/auth`. Under the Login tab render a small read-only hint box: "Demo Admin Login: admin@fixitlocal.com / Admin@1234" — exact seeded credentials. Include a "Fill demo credentials" button that populates the email and password fields with `admin@fixitlocal.com` and `Admin@1234` exactly.
+
+6. **HomeownerDashboard** (`/dashboard`) — account info card, link to message history, list of reviews the user has submitted.
+
+7. **Messages** (`/dashboard/messages`) — left sidebar list of conversations; right pane shows full thread with bubble-style chat UI. POST new messages in real-time (polling every 5s is fine, no WebSocket needed).
+
+8. **AdminDashboard** (`/admin`) — tabbed interface with four tabs:
+   - **Listings** — table of pending listings with Approve / Reject buttons (PATCH status); toggle to view approved/rejected too
+   - **Reviews** — table of all reviews; inline edit comment/rating; delete button
+   - **Categories** — list of appliance categories; add new, rename, delete
+   - **Technicians** — search approved techs, click to edit profile inline
+
+**Design system** (TailwindCSS):
+- Primary color: `#2563EB` (blue-600); accent: `#16A34A` (green-600); danger: `#DC2626`
+- Background: `#F8FAFC`; card background: white with `shadow-md rounded-2xl`
+- Nav: sticky top, white bg, shadow-sm; brand text "FixItLocal" bold blue; nav links right-aligned
+- Typography: Inter or system-sans; headings font-bold; body text `#374151`
+- Framer-motion: fade-in on page mount (`initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }}`), subtle hover scale on cards
+- Use lucide-react icons throughout (Wrench, Search, MessageCircle, Star, CheckCircle, etc.)
+- react-hot-toast for all success/error feedback
+
+**Seed on server start**: before the server begins listening, check if `admin@fixitlocal.com` exists in the User collection; if not, insert with bcrypt-hashed password `Admin@1234` and role `admin`. Also seed 5 ApplianceCategories if the collection is empty: Refrigerator, Air Conditioner, Washing Machine, Dishwasher, Oven. Seed 3 approved TechnicianListing entries with realistic sample data across different zip codes and category combinations.
+
+**Acceptance criterion**: POSTing `{ email: "admin@fixitlocal.com", password: "Admin@1234" }` to `/api/auth/login` must return a valid JWT with `role: "admin"`. The /auth page Login tab must display "Demo Admin Login: admin@fixitlocal.com / Admin@1234" and the fill button must populate those exact values.
+
+
+========================================================================
+[2026-06-04 13:56:00 UTC]  CONTEXT ASSEMBLY OUTPUT | request_id=5a404bd77eef intent=edit
+========================================================================
+--- context_summary ---
+Queried the vector DB for technician listing/model, auth service, messaging, and the Auth page to understand current roles (homeowner/admin only), listing schema (no userId field), auth flow (bcrypt + JWT), and message access patterns — all needed to scope the technician account feature.
+
+--- enriched_prompt (5236 chars) ---
+Extend FixItLocal so that technicians have their own accounts with a dedicated dashboard and full messaging access. This is a significant feature addition touching the User model, auth flow, listing model, messaging, and a new Technician Dashboard page.
+
+---
+
+## 1. Backend Changes
+
+### User Model — add `technician` role
+In @/server/src/models/User.js, update the `role` enum to include `'technician'` alongside `'homeowner'` and `'admin'`.
+
+### TechnicianListing — link to owner account
+In @/server/src/models/TechnicianListing.js, add an optional `userId` field:
+```js
+userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
+```
+This links an approved listing to its technician's user account.
+
+### Auth Service — technician registration
+In @/server/src/services/authService.js, update `registerUser` to accept an optional `role` parameter. If `role === 'technician'` is passed, create the user with role `'technician'` instead of `'homeowner'`. Keep `'homeowner'` as the default.
+
+### Listing Service / Routes — claim listing on registration
+Add a new backend endpoint `POST /api/listings/:id/claim` (auth-protected, technician role):
+- Finds the listing by ID
+- If `listing.userId` is already set, returns 400 "Listing already claimed"
+- Otherwise sets `listing.userId = req.user.id` and saves
+- This lets a technician account link to their approved listing after registering
+
+### Messages — technician can read their conversations
+In @/server/src/routes/messages.js (or the messages controller/service), ensure that the conversation/thread fetch endpoints also allow access when `req.user.id` matches the `technicianId` of the conversation — not just the `userId` (homeowner). Technicians should be able to read and reply to messages sent to their listing.
+
+---
+
+## 2. Frontend Changes
+
+### Auth Page — add technician register tab/option
+In @/client/src/pages/Auth.jsx, extend the Register form:
+- Add a "Register as Technician" toggle or a role selector (radio buttons or a segmented control: "Homeowner" | "Technician")
+- When registering as a technician, pass `role: 'technician'` to the register API call
+- After successful technician registration, navigate to `/technician-dashboard` instead of `/dashboard`
+
+After successful login, also route `role === 'technician'` users to `/technician-dashboard`.
+
+### Technician Dashboard — new page `/technician-dashboard`
+Create @/client/src/pages/TechnicianDashboard.jsx. This page is protected (requires login + role === 'technician'). It contains two main sections, rendered as tabs or cards:
+
+**My Listing tab:**
+- Fetch the technician's linked listing via a new API call `GET /api/listings/mine` (auth-protected, returns the listing where `userId === req.user.id`)
+- If no listing is linked yet, show an "I have an approved listing — claim it" flow: input a listing ID or email-match lookup, then call the claim endpoint
+- If a listing is found, display listing details: name, zip code, categories, availability toggle, status badge
+- Allow the technician to toggle their availability (PATCH their listing)
+
+**My Messages tab:**
+- Reuse the existing messages service/UI pattern from @/client/src/pages/Messages.jsx
+- Fetch conversations where the current user is the technician (the existing message thread model should have a `technicianId` or `listingId` field — scope the fetch accordingly)
+- Display the conversation list in a sidebar and message bubbles on the right, same bubble-style chat UI as the homeowner Messages page
+- Allow the technician to send replies within a thread
+
+### Navbar — update navigation
+In @/client/src/components/Navbar.jsx (or wherever the nav lives), add a link to `/technician-dashboard` that is only visible when the logged-in user has role `'technician'`. Hide the homeowner "Dashboard" link for technician-role users.
+
+### Protected Route — extend guard
+In the route config (likely @/client/src/App.jsx), add a protected route for `/technician-dashboard` that redirects to `/auth` if not logged in.
+
+---
+
+## 3. New API Endpoint — GET /api/listings/mine
+In @/server/src/routes/listings.js and the listing service, add:
+- `GET /api/listings/mine` — auth-protected, returns the single listing where `userId === req.user.id`, populated with `applianceCategories`
+
+---
+
+## 4. Seed / Demo
+Add a seeded technician demo account alongside the existing admin seed in @/server/src/services/authService.js (or wherever seeding happens):
+- email: `tech@fixitlocal.com` / password: `Tech@1234` / role: `technician`
+- Link this seeded technician user to one of the existing seeded approved listings (set `listing.userId` on seed)
+
+Display the technician demo credentials on the Auth page login hint section alongside the admin hint (e.g. "Demo Technician: tech@fixitlocal.com / Tech@1234"). The "Fill demo credentials" button should also offer a technician option, or add a second fill button. Ensure exact credential parity between seed and UI hint — case-sensitive.
+
+POSTing `tech@fixitlocal.com` / `Tech@1234` to the login endpoint must return a valid JWT with `role: 'technician'` for the feature to be considered complete.
+
+Check available dependencies at @/client/package.json and @/server/package.json before adding any new ones.
+
+========================================================================
+[2026-06-04 13:56:00 UTC]  PASSING TO EXECUTION ORCHESTRATOR | request_id=5a404bd77eef intent=edit
+========================================================================
+Extend FixItLocal so that technicians have their own accounts with a dedicated dashboard and full messaging access. This is a significant feature addition touching the User model, auth flow, listing model, messaging, and a new Technician Dashboard page.
+
+---
+
+## 1. Backend Changes
+
+### User Model — add `technician` role
+In @/server/src/models/User.js, update the `role` enum to include `'technician'` alongside `'homeowner'` and `'admin'`.
+
+### TechnicianListing — link to owner account
+In @/server/src/models/TechnicianListing.js, add an optional `userId` field:
+```js
+userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
+```
+This links an approved listing to its technician's user account.
+
+### Auth Service — technician registration
+In @/server/src/services/authService.js, update `registerUser` to accept an optional `role` parameter. If `role === 'technician'` is passed, create the user with role `'technician'` instead of `'homeowner'`. Keep `'homeowner'` as the default.
+
+### Listing Service / Routes — claim listing on registration
+Add a new backend endpoint `POST /api/listings/:id/claim` (auth-protected, technician role):
+- Finds the listing by ID
+- If `listing.userId` is already set, returns 400 "Listing already claimed"
+- Otherwise sets `listing.userId = req.user.id` and saves
+- This lets a technician account link to their approved listing after registering
+
+### Messages — technician can read their conversations
+In @/server/src/routes/messages.js (or the messages controller/service), ensure that the conversation/thread fetch endpoints also allow access when `req.user.id` matches the `technicianId` of the conversation — not just the `userId` (homeowner). Technicians should be able to read and reply to messages sent to their listing.
+
+---
+
+## 2. Frontend Changes
+
+### Auth Page — add technician register tab/option
+In @/client/src/pages/Auth.jsx, extend the Register form:
+- Add a "Register as Technician" toggle or a role selector (radio buttons or a segmented control: "Homeowner" | "Technician")
+- When registering as a technician, pass `role: 'technician'` to the register API call
+- After successful technician registration, navigate to `/technician-dashboard` instead of `/dashboard`
+
+After successful login, also route `role === 'technician'` users to `/technician-dashboard`.
+
+### Technician Dashboard — new page `/technician-dashboard`
+Create @/client/src/pages/TechnicianDashboard.jsx. This page is protected (requires login + role === 'technician'). It contains two main sections, rendered as tabs or cards:
+
+**My Listing tab:**
+- Fetch the technician's linked listing via a new API call `GET /api/listings/mine` (auth-protected, returns the listing where `userId === req.user.id`)
+- If no listing is linked yet, show an "I have an approved listing — claim it" flow: input a listing ID or email-match lookup, then call the claim endpoint
+- If a listing is found, display listing details: name, zip code, categories, availability toggle, status badge
+- Allow the technician to toggle their availability (PATCH their listing)
+
+**My Messages tab:**
+- Reuse the existing messages service/UI pattern from @/client/src/pages/Messages.jsx
+- Fetch conversations where the current user is the technician (the existing message thread model should have a `technicianId` or `listingId` field — scope the fetch accordingly)
+- Display the conversation list in a sidebar and message bubbles on the right, same bubble-style chat UI as the homeowner Messages page
+- Allow the technician to send replies within a thread
+
+### Navbar — update navigation
+In @/client/src/components/Navbar.jsx (or wherever the nav lives), add a link to `/technician-dashboard` that is only visible when the logged-in user has role `'technician'`. Hide the homeowner "Dashboard" link for technician-role users.
+
+### Protected Route — extend guard
+In the route config (likely @/client/src/App.jsx), add a protected route for `/technician-dashboard` that redirects to `/auth` if not logged in.
+
+---
+
+## 3. New API Endpoint — GET /api/listings/mine
+In @/server/src/routes/listings.js and the listing service, add:
+- `GET /api/listings/mine` — auth-protected, returns the single listing where `userId === req.user.id`, populated with `applianceCategories`
+
+---
+
+## 4. Seed / Demo
+Add a seeded technician demo account alongside the existing admin seed in @/server/src/services/authService.js (or wherever seeding happens):
+- email: `tech@fixitlocal.com` / password: `Tech@1234` / role: `technician`
+- Link this seeded technician user to one of the existing seeded approved listings (set `listing.userId` on seed)
+
+Display the technician demo credentials on the Auth page login hint section alongside the admin hint (e.g. "Demo Technician: tech@fixitlocal.com / Tech@1234"). The "Fill demo credentials" button should also offer a technician option, or add a second fill button. Ensure exact credential parity between seed and UI hint — case-sensitive.
+
+POSTing `tech@fixitlocal.com` / `Tech@1234` to the login endpoint must return a valid JWT with `role: 'technician'` for the feature to be considered complete.
+
+Check available dependencies at @/client/package.json and @/server/package.json before adding any new ones.
+
+========================================================================
+[2026-06-04 14:38:17 UTC]  CONTEXT ASSEMBLY OUTPUT | request_id=5ae6ea5431ed intent=edit
+========================================================================
+--- context_summary ---
+Examined TechnicianDashboard component structure (tabs, ListingTab, MessagesTab), the existing listing routes (POST /api/listings is public), the create controller and service, SubmitListing page for field reference, and listingService for API patterns — all needed to wire up an authenticated technician-owned listing creation flow.
+
+--- enriched_prompt (3915 chars) ---
+Add a "Create Listing" feature to the Technician Dashboard so that technicians who don't yet have a listing can create one directly from their dashboard (instead of using the public /submit-listing page).
+
+## What to build
+
+### Frontend — `@/client/src/pages/TechnicianDashboard.jsx`
+
+The `ListingTab` component currently shows the technician's existing listing or prompts them to claim one. Extend it so that:
+
+1. If the technician has **no listing**, show two options side by side (or in a toggle):
+   - **Create a New Listing** — renders an inline creation form (see fields below)
+   - **Claim an Existing Listing** — the current claim-by-ID flow (keep it as-is)
+
+2. The **Create Listing form** should include all the same fields as `@/client/src/pages/SubmitListing.jsx`:
+   - Full Name (`techName`) — required
+   - Phone — required
+   - Email — required
+   - Zip Code (`zipCode`) — required
+   - Bio — optional textarea
+   - Appliance Categories — dynamic checkbox list fetched from the categories API
+   - Availability toggle (boolean, default true)
+
+3. On submit, call `submitListing(form)` from `@/client/src/services/listingService.js` (POST `/api/listings`). After a successful response, reload the technician's listing via `fetchMyListing()` so the dashboard transitions to the "view/edit listing" state without a page reload. Show a toast: "Listing submitted for review! It will appear once approved."
+
+4. While the listing exists but has `status: 'pending'`, show a clear **"Pending Admin Approval"** yellow banner at the top of the listing view, so the technician knows their listing is awaiting review.
+
+5. Add a third tab button **"Create Listing"** (with a `PlusCircle` icon) in the tab bar — only visible when the technician has no listing — that activates the create listing view. Or alternatively, integrate it cleanly within the existing "My Listing" tab as described above — pick whichever layout is cleaner.
+
+### Backend — `@/server/src/routes/listingRoutes.js` & `@/server/src/controllers/listingController.js`
+
+The existing `POST /api/listings` route (see `create` controller around line 14 in `@/server/src/controllers/listingController.js`) is currently public and unauthenticated. Add a **new authenticated route** specifically for technicians to create their own listing:
+
+- `POST /api/listings/my` — protected by `authMiddleware` + `technicianMiddleware`
+- This controller action should:
+  1. Check that the authenticated technician does not already own a listing (prevent duplicate listings per technician). Return a 400 error if one already exists.
+  2. Create the listing with `status: 'pending'` and set `ownedBy` to `req.user._id` (the technician's user ID) — matching the existing ownership field used by `claimListing`.
+  3. Return the created listing.
+
+Keep the existing public `POST /api/listings` route unchanged (used for anonymous public submissions from the /submit-listing page).
+
+### Frontend service — `@/client/src/services/listingService.js`
+
+Add a new exported function:
+```js
+export function createMyListing(data) {
+  return axios.post(`${API}/listings/my`, data, { headers: authHeader() });
+}
+```
+Use this authenticated function inside TechnicianDashboard instead of the public `submitListing` when creating from the dashboard. (Check how `authHeader()` or the token is attached in existing authenticated calls in that file and follow the same pattern.)
+
+## Design
+- Match the existing TailwindCSS styling used throughout TechnicianDashboard — white cards with rounded-2xl shadow-md, green accent colours for technician-specific actions, blue for primary submit buttons.
+- Animate the form appearance with `motion.div` (framer-motion) consistent with the rest of the dashboard.
+- Show a loading spinner while categories are being fetched.
+- The pending approval banner: `bg-yellow-50 border border-yellow-200 text-yellow-800` with a `Clock` icon from lucide-react.
+
+========================================================================
+[2026-06-04 14:38:17 UTC]  PASSING TO EXECUTION ORCHESTRATOR | request_id=5ae6ea5431ed intent=edit
+========================================================================
+Add a "Create Listing" feature to the Technician Dashboard so that technicians who don't yet have a listing can create one directly from their dashboard (instead of using the public /submit-listing page).
+
+## What to build
+
+### Frontend — `@/client/src/pages/TechnicianDashboard.jsx`
+
+The `ListingTab` component currently shows the technician's existing listing or prompts them to claim one. Extend it so that:
+
+1. If the technician has **no listing**, show two options side by side (or in a toggle):
+   - **Create a New Listing** — renders an inline creation form (see fields below)
+   - **Claim an Existing Listing** — the current claim-by-ID flow (keep it as-is)
+
+2. The **Create Listing form** should include all the same fields as `@/client/src/pages/SubmitListing.jsx`:
+   - Full Name (`techName`) — required
+   - Phone — required
+   - Email — required
+   - Zip Code (`zipCode`) — required
+   - Bio — optional textarea
+   - Appliance Categories — dynamic checkbox list fetched from the categories API
+   - Availability toggle (boolean, default true)
+
+3. On submit, call `submitListing(form)` from `@/client/src/services/listingService.js` (POST `/api/listings`). After a successful response, reload the technician's listing via `fetchMyListing()` so the dashboard transitions to the "view/edit listing" state without a page reload. Show a toast: "Listing submitted for review! It will appear once approved."
+
+4. While the listing exists but has `status: 'pending'`, show a clear **"Pending Admin Approval"** yellow banner at the top of the listing view, so the technician knows their listing is awaiting review.
+
+5. Add a third tab button **"Create Listing"** (with a `PlusCircle` icon) in the tab bar — only visible when the technician has no listing — that activates the create listing view. Or alternatively, integrate it cleanly within the existing "My Listing" tab as described above — pick whichever layout is cleaner.
+
+### Backend — `@/server/src/routes/listingRoutes.js` & `@/server/src/controllers/listingController.js`
+
+The existing `POST /api/listings` route (see `create` controller around line 14 in `@/server/src/controllers/listingController.js`) is currently public and unauthenticated. Add a **new authenticated route** specifically for technicians to create their own listing:
+
+- `POST /api/listings/my` — protected by `authMiddleware` + `technicianMiddleware`
+- This controller action should:
+  1. Check that the authenticated technician does not already own a listing (prevent duplicate listings per technician). Return a 400 error if one already exists.
+  2. Create the listing with `status: 'pending'` and set `ownedBy` to `req.user._id` (the technician's user ID) — matching the existing ownership field used by `claimListing`.
+  3. Return the created listing.
+
+Keep the existing public `POST /api/listings` route unchanged (used for anonymous public submissions from the /submit-listing page).
+
+### Frontend service — `@/client/src/services/listingService.js`
+
+Add a new exported function:
+```js
+export function createMyListing(data) {
+  return axios.post(`${API}/listings/my`, data, { headers: authHeader() });
+}
+```
+Use this authenticated function inside TechnicianDashboard instead of the public `submitListing` when creating from the dashboard. (Check how `authHeader()` or the token is attached in existing authenticated calls in that file and follow the same pattern.)
+
+## Design
+- Match the existing TailwindCSS styling used throughout TechnicianDashboard — white cards with rounded-2xl shadow-md, green accent colours for technician-specific actions, blue for primary submit buttons.
+- Animate the form appearance with `motion.div` (framer-motion) consistent with the rest of the dashboard.
+- Show a loading spinner while categories are being fetched.
+- The pending approval banner: `bg-yellow-50 border border-yellow-200 text-yellow-800` with a `Clock` icon from lucide-react.
+
+========================================================================
+[2026-06-04 15:51:58 UTC]  CONTEXT ASSEMBLY OUTPUT | request_id=00933f12dfea intent=edit
+========================================================================
+--- context_summary ---
+Read Home.jsx via vector DB — confirmed existing sections (Hero + Feature Highlights, ends line 142), existing state (categories, zipCode, categoryId), existing imports (Wrench, MapPin, Search, Shield, Zap, Star from lucide-react), and motion animations. Three new sections need to be appended after line 142.
+
+--- enriched_prompt (3200 chars) ---
+Add 3 new sections to the landing page at @/client/src/pages/Home.jsx, placed after the existing "Feature Highlights" section (which ends around line 142).
+
+The current page has:
+1. Hero section (blue gradient, search widget)
+2. Feature Highlights (3 cards: Verified Techs, Fast Response, Trusted Reviews)
+
+Add these 3 new sections below the existing content:
+
+---
+
+**Section 3 — How It Works**
+A step-by-step process section with a light gray background (`bg-white`). Title: "How It Works". Subtitle: "Get your appliance fixed in 3 simple steps". Display 3 numbered steps in a horizontal row (grid cols-3 on md+), each with:
+- A large circular step number badge (blue-600 background, white text, bold)
+- An icon below the badge
+- Step title and short description
+Steps:
+1. (icon: Search) **Search Your Area** — "Enter your zip code and select the appliance type to find techs near you."
+2. (icon: MessageCircle) **Contact a Technician** — "Browse verified profiles, read reviews, and message a technician directly."
+3. (icon: CheckCircle) **Get It Fixed** — "Schedule the repair and leave a review to help your community."
+Connect the steps with a dashed horizontal line (hidden on mobile) running between step badges.
+Use `whileInView` fade-in animations with staggered delays.
+
+---
+
+**Section 4 — Popular Appliance Categories**
+A dynamic section that fetches and displays the available appliance categories (reuse the `categories` state already fetched in the component). Title: "Browse by Appliance". Subtitle: "We cover a wide range of home appliances". Background: `bg-[#F8FAFC]`.
+Display categories as a responsive pill/card grid (2 cols on mobile, 3 on sm, 4 on md+). Each category card:
+- White background, rounded-2xl, shadow-md, hover:shadow-lg and hover:-translate-y-1 transition
+- A colored icon (use Wrench or a generic tool icon in blue-600)
+- Category name in bold gray-900
+- On click, navigate to `/search?category={cat._id}` using `useNavigate`
+If categories haven't loaded yet, show 8 skeleton placeholder cards. Include a "View All" link below the grid that navigates to `/search`.
+Use `whileInView` animations.
+
+---
+
+**Section 5 — CTA / Join as a Technician**
+A bold call-to-action banner at the bottom for technicians. Background: deep blue gradient `bg-gradient-to-r from-blue-700 to-blue-900`. Full-width, `py-20 px-4`.
+- Left side: headline "Are You a Repair Technician?" in white, bold, text-3xl. Subtext: "Join FixItLocal, get discovered by homeowners in your area, and grow your business." in blue-200.
+- Right side: two buttons side by side — "Join as a Tech" (white bg, blue-700 text, links to `/submit-listing`) and "Sign Up Now" (border-2 border-white text-white hover:bg-white hover:text-blue-700 transition, links to `/auth`).
+- On mobile, stack vertically and center-align.
+- Add a subtle Wrench icon (white, large, w-16 h-16, opacity-10) as a decorative background element positioned absolutely on the right.
+Use `whileInView` slide-up animation.
+
+---
+
+Make sure all new icons used (Search, MessageCircle, CheckCircle, etc.) are imported from `lucide-react` at the top of the file alongside existing imports. Do not remove or modify any existing sections or logic.
+
+========================================================================
+[2026-06-04 15:51:58 UTC]  PASSING TO EXECUTION ORCHESTRATOR | request_id=00933f12dfea intent=edit
+========================================================================
+Add 3 new sections to the landing page at @/client/src/pages/Home.jsx, placed after the existing "Feature Highlights" section (which ends around line 142).
+
+The current page has:
+1. Hero section (blue gradient, search widget)
+2. Feature Highlights (3 cards: Verified Techs, Fast Response, Trusted Reviews)
+
+Add these 3 new sections below the existing content:
+
+---
+
+**Section 3 — How It Works**
+A step-by-step process section with a light gray background (`bg-white`). Title: "How It Works". Subtitle: "Get your appliance fixed in 3 simple steps". Display 3 numbered steps in a horizontal row (grid cols-3 on md+), each with:
+- A large circular step number badge (blue-600 background, white text, bold)
+- An icon below the badge
+- Step title and short description
+Steps:
+1. (icon: Search) **Search Your Area** — "Enter your zip code and select the appliance type to find techs near you."
+2. (icon: MessageCircle) **Contact a Technician** — "Browse verified profiles, read reviews, and message a technician directly."
+3. (icon: CheckCircle) **Get It Fixed** — "Schedule the repair and leave a review to help your community."
+Connect the steps with a dashed horizontal line (hidden on mobile) running between step badges.
+Use `whileInView` fade-in animations with staggered delays.
+
+---
+
+**Section 4 — Popular Appliance Categories**
+A dynamic section that fetches and displays the available appliance categories (reuse the `categories` state already fetched in the component). Title: "Browse by Appliance". Subtitle: "We cover a wide range of home appliances". Background: `bg-[#F8FAFC]`.
+Display categories as a responsive pill/card grid (2 cols on mobile, 3 on sm, 4 on md+). Each category card:
+- White background, rounded-2xl, shadow-md, hover:shadow-lg and hover:-translate-y-1 transition
+- A colored icon (use Wrench or a generic tool icon in blue-600)
+- Category name in bold gray-900
+- On click, navigate to `/search?category={cat._id}` using `useNavigate`
+If categories haven't loaded yet, show 8 skeleton placeholder cards. Include a "View All" link below the grid that navigates to `/search`.
+Use `whileInView` animations.
+
+---
+
+**Section 5 — CTA / Join as a Technician**
+A bold call-to-action banner at the bottom for technicians. Background: deep blue gradient `bg-gradient-to-r from-blue-700 to-blue-900`. Full-width, `py-20 px-4`.
+- Left side: headline "Are You a Repair Technician?" in white, bold, text-3xl. Subtext: "Join FixItLocal, get discovered by homeowners in your area, and grow your business." in blue-200.
+- Right side: two buttons side by side — "Join as a Tech" (white bg, blue-700 text, links to `/submit-listing`) and "Sign Up Now" (border-2 border-white text-white hover:bg-white hover:text-blue-700 transition, links to `/auth`).
+- On mobile, stack vertically and center-align.
+- Add a subtle Wrench icon (white, large, w-16 h-16, opacity-10) as a decorative background element positioned absolutely on the right.
+Use `whileInView` slide-up animation.
+
+---
+
+Make sure all new icons used (Search, MessageCircle, CheckCircle, etc.) are imported from `lucide-react` at the top of the file alongside existing imports. Do not remove or modify any existing sections or logic.
+
+========================================================================
+[2026-06-05 09:58:00 UTC]  CONTEXT ASSEMBLY OUTPUT | request_id=500446cf5b9d intent=edit
+========================================================================
+--- context_summary ---
+Read the full Home component from the vector DB to extract the current hero section JSX (lines 23–70), including existing state, imports, search form logic, and animation patterns, to inform a precise targeted redesign.
+
+--- enriched_prompt (3093 chars) ---
+Redesign the hero section in @/client/src/pages/Home.jsx (currently lines ~23–70) with a bold, modern layout that feels more visually striking and distinct from the current simple centered blue gradient. Replace it with the following design:
+
+**Layout:** Two-column split on desktop (left: text + CTA, right: decorative visual panel), stacked single column on mobile.
+
+**Left column:**
+- A small pill/badge above the headline: rounded-full tag in blue-50 with blue-600 text, e.g. `🔧 Trusted by 10,000+ homeowners` — 12px font, flex inline badge.
+- A large bold headline (text-5xl md:text-6xl, font-extrabold, text-gray-900, tight leading): two lines — `Fix Anything.` on the first line, `Find Anyone.` on the second, with the word "Anyone" highlighted in blue-600.
+- Subheading below (text-gray-500, text-lg, max-w-md): "Connect with verified, local repair technicians — fast. Search by appliance type and zip code to get the right help today."
+- The search widget card (currently a white rounded-2xl form) moved here beneath the subtext. Keep existing zip + category + button form logic but style the card with a subtle shadow and compact padding (p-5). The button should remain blue-600.
+- Below the form: a row of 3 mini trust indicators as small icon + text combos (inline-flex gap-4): `✓ Admin-verified listings`, `✓ Real homeowner reviews`, `✓ Free to search` — text-sm text-gray-500.
+
+**Right column (decorative panel):**
+- A rounded-3xl card (bg-gradient-to-br from-blue-600 to-blue-800, min-h ~380px on desktop) that serves as an illustrative panel.
+- Inside: stack 3 mock "technician cards" as white rounded-2xl mini cards (p-4, shadow-md), each with a colored avatar circle (initials), a fake tech name in bold, a star rating (yellow stars), and an availability badge (green dot + "Available"). Cards should be slightly overlapping or stacked with subtle rotate transforms for depth (e.g. `rotate-1`, `-rotate-2`).
+- A floating badge in the top-right corner of the panel: white pill showing `⭐ 4.9 avg rating` — absolute positioned, shadow-lg, text-sm font-semibold text-gray-900.
+- A floating badge at bottom-left: white pill showing `🔒 Verified & Insured` — absolute positioned, shadow-lg, text-xs.
+
+**Section wrapper:**
+- Remove the old `bg-gradient-to-br from-blue-600 to-blue-800` full-bleed background. Instead use a light background: `bg-white` or `bg-[#F8FAFC]` with a subtle radial or linear decorative blob (absolute positioned, low opacity blue/indigo blurred circle using `blur-3xl opacity-20 bg-blue-200 rounded-full`) for visual interest without overwhelming the content.
+- Section padding: `py-20 px-4` on the outer section, max-w-6xl mx-auto inner container.
+- All entry animations retained using `motion` (already imported): left col fades in from left, right col fades in from right, staggered delays.
+
+Keep all existing state/logic (zipCode, categoryId, categories fetch, handleSearch) exactly as-is — only the JSX structure and styling of the hero section changes. All other sections (Feature Highlights, How It Works, Browse by Appliance, CTA) remain untouched.
+
+========================================================================
+[2026-06-05 09:58:00 UTC]  PASSING TO EXECUTION ORCHESTRATOR | request_id=500446cf5b9d intent=edit
+========================================================================
+Redesign the hero section in @/client/src/pages/Home.jsx (currently lines ~23–70) with a bold, modern layout that feels more visually striking and distinct from the current simple centered blue gradient. Replace it with the following design:
+
+**Layout:** Two-column split on desktop (left: text + CTA, right: decorative visual panel), stacked single column on mobile.
+
+**Left column:**
+- A small pill/badge above the headline: rounded-full tag in blue-50 with blue-600 text, e.g. `🔧 Trusted by 10,000+ homeowners` — 12px font, flex inline badge.
+- A large bold headline (text-5xl md:text-6xl, font-extrabold, text-gray-900, tight leading): two lines — `Fix Anything.` on the first line, `Find Anyone.` on the second, with the word "Anyone" highlighted in blue-600.
+- Subheading below (text-gray-500, text-lg, max-w-md): "Connect with verified, local repair technicians — fast. Search by appliance type and zip code to get the right help today."
+- The search widget card (currently a white rounded-2xl form) moved here beneath the subtext. Keep existing zip + category + button form logic but style the card with a subtle shadow and compact padding (p-5). The button should remain blue-600.
+- Below the form: a row of 3 mini trust indicators as small icon + text combos (inline-flex gap-4): `✓ Admin-verified listings`, `✓ Real homeowner reviews`, `✓ Free to search` — text-sm text-gray-500.
+
+**Right column (decorative panel):**
+- A rounded-3xl card (bg-gradient-to-br from-blue-600 to-blue-800, min-h ~380px on desktop) that serves as an illustrative panel.
+- Inside: stack 3 mock "technician cards" as white rounded-2xl mini cards (p-4, shadow-md), each with a colored avatar circle (initials), a fake tech name in bold, a star rating (yellow stars), and an availability badge (green dot + "Available"). Cards should be slightly overlapping or stacked with subtle rotate transforms for depth (e.g. `rotate-1`, `-rotate-2`).
+- A floating badge in the top-right corner of the panel: white pill showing `⭐ 4.9 avg rating` — absolute positioned, shadow-lg, text-sm font-semibold text-gray-900.
+- A floating badge at bottom-left: white pill showing `🔒 Verified & Insured` — absolute positioned, shadow-lg, text-xs.
+
+**Section wrapper:**
+- Remove the old `bg-gradient-to-br from-blue-600 to-blue-800` full-bleed background. Instead use a light background: `bg-white` or `bg-[#F8FAFC]` with a subtle radial or linear decorative blob (absolute positioned, low opacity blue/indigo blurred circle using `blur-3xl opacity-20 bg-blue-200 rounded-full`) for visual interest without overwhelming the content.
+- Section padding: `py-20 px-4` on the outer section, max-w-6xl mx-auto inner container.
+- All entry animations retained using `motion` (already imported): left col fades in from left, right col fades in from right, staggered delays.
+
+Keep all existing state/logic (zipCode, categoryId, categories fetch, handleSearch) exactly as-is — only the JSX structure and styling of the hero section changes. All other sections (Feature Highlights, How It Works, Browse by Appliance, CTA) remain untouched.
